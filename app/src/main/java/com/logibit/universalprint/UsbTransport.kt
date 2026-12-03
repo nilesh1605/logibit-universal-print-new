@@ -21,10 +21,49 @@ internal object UsbTransport {
     private const val TAG = "LogibitPrint"
     private const val ACTION_USB_PERMISSION = "com.logibit.universalprint.USB_PERMISSION"
 
+    /**
+     * Resolve the currently attached device and retry transient openDevice(null)
+     * results. Android can deliver permission for a device object just as the OTG
+     * connection is reconnecting; use the live device from deviceList each time.
+     */
+    private fun openDeviceWithRetry(manager: UsbManager, requested: UsbDevice): UsbDeviceConnection {
+        var lastWasNull = false
+        for (attempt in 1..4) {
+            val live = manager.deviceList.values.firstOrNull {
+                it.deviceName == requested.deviceName ||
+                    (it.vendorId == requested.vendorId && it.productId == requested.productId)
+            }
+            if (live == null) {
+                lastWasNull = true
+                Log.w(TAG, "USB printer not present in device list (attempt $attempt/4)")
+            } else if (!manager.hasPermission(live)) {
+                throw IllegalStateException("USB access permission is no longer available. Unplug and reconnect the printer, then approve access.")
+            } else {
+                try {
+                    val connection = manager.openDevice(live)
+                    if (connection != null) {
+                        Log.i(TAG, "USB device opened on attempt $attempt/4")
+                        return connection
+                    }
+                    lastWasNull = true
+                    Log.w(TAG, "UsbManager.openDevice returned null (attempt $attempt/4)")
+                } catch (t: SecurityException) {
+                    throw IllegalStateException("Android revoked USB access while opening the printer. Reconnect and approve the USB prompt.", t)
+                }
+            }
+            if (attempt < 4) Thread.sleep(350L * attempt)
+        }
+        val detail = if (lastWasNull) {
+            "Android still could not open the USB device after 4 attempts. Unplug the OTG adapter, reconnect the printer, close other printer apps, and try again."
+        } else {
+            "The USB printer disconnected while opening. Check the OTG cable and reconnect."
+        }
+        throw IllegalStateException(detail)
+    }
+
     fun openWithPermission(context: Context, manager: UsbManager, device: UsbDevice): UsbDeviceConnection {
         if (manager.hasPermission(device)) {
-            return manager.openDevice(device)
-                ?: throw IllegalStateException("Android could not open the USB printer. Reconnect the OTG cable.")
+            return openDeviceWithRetry(manager, device)
         }
         val latch = CountDownLatch(1)
         var granted = false
@@ -53,8 +92,9 @@ internal object UsbTransport {
         } finally {
             try { context.unregisterReceiver(receiver) } catch (_: Exception) { }
         }
-        return manager.openDevice(device)
-            ?: throw IllegalStateException("Android granted USB access but could not open the printer.")
+        // Permission can be granted while the OTG device is briefly re-enumerating.
+        // Re-resolve the live device and retry openDevice instead of failing immediately.
+        return openDeviceWithRetry(manager, device)
     }
 
     fun findPrinterInterfaceAndBulkOut(device: UsbDevice): Pair<UsbInterface, UsbEndpoint> {
