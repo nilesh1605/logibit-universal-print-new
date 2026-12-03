@@ -4,8 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
-import android.print.PrintJobInfo
-import android.print.PrintManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
@@ -16,7 +14,6 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
-import android.widget.Toast
 
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("last_print_settings", MODE_PRIVATE) }
@@ -105,31 +102,8 @@ class MainActivity : Activity() {
     }
 
     private fun confirmRecoverStuckJobs() {
-        val manager = getSystemService(PRINT_SERVICE) as PrintManager
-        val stuckJobs = manager.printJobs.filter { job ->
-            val info = job.info
-            (info.state == PrintJobInfo.STATE_QUEUED ||
-                 info.state == PrintJobInfo.STATE_STARTED ||
-                 info.state == PrintJobInfo.STATE_BLOCKED)
-        }
-        if (stuckJobs.isEmpty()) {
-            Toast.makeText(this, "No stuck Logibit print jobs found.", Toast.LENGTH_LONG).show()
-            return
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Recover print queue")
-            .setMessage("Cancel ${stuckJobs.size} queued or active print job(s) created by this app? Completed jobs will not be touched.")
-            .setNegativeButton("Keep jobs", null)
-            .setPositiveButton("Cancel stuck jobs") { _, _ ->
-                var cancelled = 0
-                stuckJobs.forEach { job ->
-                    try { job.cancel(); cancelled++ } catch (e: Exception) {
-                        android.util.Log.w("LogibitMain", "Could not cancel print job", e)
-                    }
-                }
-                Toast.makeText(this, "Requested cancellation for $cancelled Logibit job(s).", Toast.LENGTH_LONG).show()
-            }
-            .show()
+        // Android owns the system print queue; open its settings for safe manual recovery.
+        startActivity(Intent(Settings.ACTION_PRINT_SETTINGS))
     }
 
     private class SimpleSelectionListener(private val changed: (Int) -> Unit) :
