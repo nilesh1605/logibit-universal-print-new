@@ -83,16 +83,12 @@ class MainActivity : Activity() {
         spinner("Margins", listOf("Printer default", "Narrow", "Normal", "Wide"), "layout_margins", 0)
 
         root.addView(Button(this).apply {
-            text = "Open Android Print Settings"
+            text = "Restart Printing Service"
             setOnClickListener { startActivity(Intent(Settings.ACTION_PRINT_SETTINGS)) }
         })
         root.addView(Button(this).apply {
             text = "Recover Stuck Logibit Jobs"
             setOnClickListener { confirmRecoverStuckJobs() }
-        })
-        root.addView(Button(this).apply {
-            text = "Restart Logibit Print Service"
-            setOnClickListener { showServiceRestartSteps() }
         })
         root.addView(TextView(this).apply {
             text = "Recovery only cancels stuck jobs belonging to Logibit. To restart the print service, Android requires you to turn it off and on in Print Settings."
@@ -137,16 +133,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showServiceRestartSteps() {
-        AlertDialog.Builder(this)
-            .setTitle("Restart Logibit Print Service")
-            .setMessage("Android manages print-service processes. In Print Settings, open Logibit Universal Print, turn the service off, wait a few seconds, then turn it on again. This refreshes the service binding. Use Recover Stuck Logibit Jobs first if a job is still queued.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Open Print Settings") { _, _ ->
-                startActivity(Intent(Settings.ACTION_PRINT_SETTINGS))
-            }
-            .show()
-    }
     private class SimpleSelectionListener(private val changed: (Int) -> Unit) :
         android.widget.AdapterView.OnItemSelectedListener {
         override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) = changed(position)
