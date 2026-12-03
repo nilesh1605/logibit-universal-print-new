@@ -85,7 +85,8 @@ class LogibitPrintService : PrintService() {
         }
 
         val (target, pfd, printAttributes) = targetAndDescriptor
-        io.execute {
+        try {
+            io.execute {
             try {
                 val pdf = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
                     val out = ByteArrayOutputStream()
@@ -119,6 +120,11 @@ class LogibitPrintService : PrintService() {
                     printJob.fail(t.message ?: "Unknown printing error")
                 }
             }
+        }
+        } catch (t: java.util.concurrent.RejectedExecutionException) {
+            try { pfd.close() } catch (_: Exception) { }
+            Log.e(TAG, "Print worker is unavailable", t)
+            printJob.fail("Print service is restarting. Please submit the job again.")
         }
     }
 
