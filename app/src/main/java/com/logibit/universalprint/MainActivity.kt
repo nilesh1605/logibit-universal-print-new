@@ -1,8 +1,11 @@
 package com.logibit.universalprint
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.print.PrintJobInfo
+import android.print.PrintManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
@@ -13,6 +16,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("last_print_settings", MODE_PRIVATE) }
@@ -82,6 +86,20 @@ class MainActivity : Activity() {
             text = "Open Android Print Settings"
             setOnClickListener { startActivity(Intent(Settings.ACTION_PRINT_SETTINGS)) }
         })
+        root.addView(Button(this).apply {
+            text = "Recover Stuck Logibit Jobs"
+            setOnClickListener { confirmRecoverStuckJobs() }
+        })
+        root.addView(Button(this).apply {
+            text = "Restart Logibit Print Service"
+            setOnClickListener { showServiceRestartSteps() }
+        })
+        root.addView(TextView(this).apply {
+            text = "Recovery only cancels stuck jobs belonging to Logibit. To restart the print service, Android requires you to turn it off and on in Print Settings."
+            textSize = 13f
+            setPadding(0, pad / 2, 0, pad)
+        })
+
         root.addView(TextView(this).apply {
             text = "Connect a USB OTG printer, enable Logibit in Android Print Services, then print from any app. Layout settings are remembered for your next job."
             textSize = 13f
@@ -90,6 +108,45 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
+    private fun confirmRecoverStuckJobs() {
+        val manager = getSystemService(PRINT_SERVICE) as PrintManager
+        val stuckJobs = manager.printJobs.filter { job ->
+            val info = job.info
+            info.printerId?.serviceName?.packageName == packageName &&
+                (info.state == PrintJobInfo.STATE_QUEUED ||
+                 info.state == PrintJobInfo.STATE_STARTED ||
+                 info.state == PrintJobInfo.STATE_BLOCKED)
+        }
+        if (stuckJobs.isEmpty()) {
+            Toast.makeText(this, "No stuck Logibit print jobs found.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Recover print queue")
+            .setMessage("Cancel ${stuckJobs.size} stuck Logibit job(s)? Completed jobs and jobs from other print services will not be touched.")
+            .setNegativeButton("Keep jobs", null)
+            .setPositiveButton("Cancel stuck jobs") { _, _ ->
+                var cancelled = 0
+                stuckJobs.forEach { job ->
+                    try { job.cancel(); cancelled++ } catch (e: Exception) {
+                        android.util.Log.w("LogibitMain", "Could not cancel print job", e)
+                    }
+                }
+                Toast.makeText(this, "Requested cancellation for $cancelled Logibit job(s).", Toast.LENGTH_LONG).show()
+            }
+            .show()
+    }
+
+    private fun showServiceRestartSteps() {
+        AlertDialog.Builder(this)
+            .setTitle("Restart Logibit Print Service")
+            .setMessage("Android manages print-service processes. In Print Settings, open Logibit Universal Print, turn the service off, wait a few seconds, then turn it on again. This refreshes the service binding. Use Recover Stuck Logibit Jobs first if a job is still queued.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Open Print Settings") { _, _ ->
+                startActivity(Intent(Settings.ACTION_PRINT_SETTINGS))
+            }
+            .show()
+    }
     private class SimpleSelectionListener(private val changed: (Int) -> Unit) :
         android.widget.AdapterView.OnItemSelectedListener {
         override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) = changed(position)
