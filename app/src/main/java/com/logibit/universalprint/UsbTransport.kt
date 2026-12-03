@@ -87,17 +87,50 @@ internal object UsbTransport {
             ?.groupValues?.get(1)?.split(',', ' ')?.map { it.trim() }?.filter { it.isNotEmpty() }
             ?: emptyList()
 
+    /**
+     * USB Printer Class GET_PORT_STATUS: bit 5 = paper empty, bit 4 = selected,
+     * bit 3 = not-error. If a device does not implement status, permit the
+     * bounded data transfer; if it reports a real fault, do not blindly send.
+     */
     private fun waitForPrinterReady(connection: UsbDeviceConnection, intf: UsbInterface) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
         val status = ByteArray(1)
+        var lastStatus: Int? = null
         while (System.nanoTime() < deadline) {
             val count = connection.controlTransfer(0xA1, 1, 0, intf.id, status, 1, 1000)
-            if (count != 1) return
+            if (count != 1) {
+                Log.i(TAG, "Printer does not provide USB port status; continuing with bounded transfer")
+                return
+            }
             val value = status[0].toInt() and 0xff
-            if ((value and 0x10) != 0 && (value and 0x08) != 0 && (value and 0x20) == 0) return
-            Thread.sleep(500)
+            lastStatus = value
+            val selected = (value and 0x10) != 0
+            val noError = (value and 0x08) != 0
+            val paperPresent = (value and 0x20) == 0
+            if (selected && noError && paperPresent) return
+            Thread.sleep(400)
         }
-        Log.w(TAG, "Printer readiness check timed out; attempting bounded transfer")
+        val value = lastStatus
+        if (value == null) return
+        val issue = when {
+            (value and 0x20) != 0 -> "Printer reports paper empty. Add paper and clear the printer's error light."
+            (value and 0x08) == 0 -> "Printer reports an error. Clear the printer's error light or paper jam."
+            (value and 0x10) == 0 -> "Printer is not selected/ready. Check its power and status light."
+            else -> "Printer did not become ready."
+        }
+        throw IllegalStateException("$issue USB transfer was not started.")
+    }
+
+    /** Issue USB Printer Class SOFT_RESET to clear endpoint stalls and queued USB data. */
+    private fun softReset(connection: UsbDeviceConnection, intf: UsbInterface): Boolean {
+        return try {
+            val result = connection.controlTransfer(0x21, 2, 0, intf.id, null, 0, 2000)
+            Log.w(TAG, "USB printer soft-reset request returned $result")
+            result >= 0
+        } catch (t: Throwable) {
+            Log.w(TAG, "USB printer soft reset failed", t)
+            false
+        }
     }
     /**
      * Bounded USB transfer. The interface is always released, including on timeout/error.
@@ -118,21 +151,34 @@ internal object UsbTransport {
             Log.i(TAG, "Sending ${payload.size} bytes over USB")
             var offset = 0
             var consecutiveTimeouts = 0
-            // Smaller chunks and bounded retries are more reliable on phones with
-            // OTG adapters and printers that pause while processing raster bands.
+            var resetRetryUsed = false
             val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(5)
             while (offset < payload.size) {
                 if (System.nanoTime() >= deadline) {
-                    throw IllegalStateException("USB print transfer timed out after 5 minutes at byte $offset of ${payload.size}.")
+                    throw IllegalStateException("USB transfer timed out at byte $offset of ${payload.size}.")
                 }
                 val length = minOf(4 * 1024, payload.size - offset)
                 val sent = connection.bulkTransfer(outEndpoint, payload, offset, length, 10_000)
                 if (sent <= 0) {
                     consecutiveTimeouts++
                     if (consecutiveTimeouts >= 3) {
-                        throw IllegalStateException("USB printer stopped accepting data at byte $offset of ${payload.size}. Check printer readiness, OTG cable and power, then retry.")
+                        if (offset == 0 && !resetRetryUsed) {
+                            resetRetryUsed = true
+                            Log.w(TAG, "USB stalled before sending data; resetting printer interface and retrying once")
+                            softReset(connection, printerInterface)
+                            waitForPrinterReady(connection, printerInterface)
+                            consecutiveTimeouts = 0
+                            continue
+                        }
+                        // If any bytes have already been accepted, do not resend the
+                        // whole document automatically: that could duplicate/garble pages.
+                        if (offset > 0) softReset(connection, printerInterface)
+                        throw IllegalStateException(
+                            "USB printer stopped accepting data at byte $offset of ${payload.size}. " +
+                                "The USB interface was reset. Retry the job after checking printer status and OTG power."
+                        )
                     }
-                    Thread.sleep(150L * consecutiveTimeouts)
+                    Thread.sleep(200L * consecutiveTimeouts)
                     continue
                 }
                 consecutiveTimeouts = 0
