@@ -108,8 +108,7 @@ class MainActivity : Activity() {
         val manager = getSystemService(PRINT_SERVICE) as PrintManager
         val stuckJobs = manager.printJobs.filter { job ->
             val info = job.info
-            info.printerId?.serviceName?.packageName == packageName &&
-                (info.state == PrintJobInfo.STATE_QUEUED ||
+            (info.state == PrintJobInfo.STATE_QUEUED ||
                  info.state == PrintJobInfo.STATE_STARTED ||
                  info.state == PrintJobInfo.STATE_BLOCKED)
         }
@@ -119,7 +118,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Recover print queue")
-            .setMessage("Cancel ${stuckJobs.size} stuck Logibit job(s)? Completed jobs and jobs from other print services will not be touched.")
+            .setMessage("Cancel ${stuckJobs.size} queued or active print job(s) created by this app? Completed jobs will not be touched.")
             .setNegativeButton("Keep jobs", null)
             .setPositiveButton("Cancel stuck jobs") { _, _ ->
                 var cancelled = 0
