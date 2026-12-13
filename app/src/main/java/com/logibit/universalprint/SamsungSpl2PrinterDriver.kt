@@ -164,8 +164,10 @@ private object Spl2UsbPrinterDriver : UsbPrinterDriver {
 
     private fun packMonochromeRow(bitmap: Bitmap, y: Int, widthPx: Int, rowOut: ByteArray) {
         java.util.Arrays.fill(rowOut, 0)
+        val pixels = IntArray(widthPx)
+        bitmap.getPixels(pixels, 0, widthPx, 0, y, widthPx, 1)
         for (x in 0 until widthPx) {
-            val pixel = bitmap.getPixel(x, y)
+            val pixel = pixels[x]
             val gray = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
             // PBM convention: a set bit is black. This is inverted for the wire format below.
             if (gray < 190) rowOut[x / 8] = (rowOut[x / 8].toInt() or (0x80 ushr (x % 8))).toByte()
