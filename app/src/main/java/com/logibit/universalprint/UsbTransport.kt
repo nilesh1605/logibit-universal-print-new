@@ -133,7 +133,7 @@ internal object UsbTransport {
      * bounded data transfer; if it reports a real fault, do not blindly send.
      */
     private fun waitForPrinterReady(connection: UsbDeviceConnection, intf: UsbInterface) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         val status = ByteArray(1)
         var lastStatus: Int? = null
         while (System.nanoTime() < deadline) {
@@ -148,7 +148,12 @@ internal object UsbTransport {
             val noError = (value and 0x08) != 0
             val paperPresent = (value and 0x20) == 0
             if (selected && noError && paperPresent) return
-            Thread.sleep(400)
+            if (!paperPresent || !noError) {
+                val issue = if (!paperPresent) "Printer reports paper empty. Add paper and clear the printer's error light."
+                    else "Printer reports an error. Clear the printer's error light or paper jam."
+                throw IllegalStateException("$issue USB transfer was not started.")
+            }
+            Thread.sleep(200)
         }
         val value = lastStatus
         if (value == null) return
@@ -198,7 +203,7 @@ internal object UsbTransport {
                     throw IllegalStateException("USB transfer timed out at byte $offset of ${payload.size}.")
                 }
                 val length = minOf(4 * 1024, payload.size - offset)
-                val sent = connection.bulkTransfer(outEndpoint, payload, offset, length, 10_000)
+                val sent = connection.bulkTransfer(outEndpoint, payload, offset, length, 5_000)
                 if (sent <= 0) {
                     consecutiveTimeouts++
                     if (consecutiveTimeouts >= 3) {
@@ -218,7 +223,7 @@ internal object UsbTransport {
                                 "The USB interface was reset. Retry the job after checking printer status and OTG power."
                         )
                     }
-                    Thread.sleep(200L * consecutiveTimeouts)
+                    Thread.sleep(100L * consecutiveTimeouts)
                     continue
                 }
                 consecutiveTimeouts = 0
