@@ -147,11 +147,15 @@ internal object UsbTransport {
             val selected = (value and 0x10) != 0
             val noError = (value and 0x08) != 0
             val paperPresent = (value and 0x20) == 0
-            if (selected && noError && paperPresent) return
-            if (!paperPresent || !noError) {
-                val issue = if (!paperPresent) "Printer reports paper empty. Add paper and clear the printer's error light."
-                    else "Printer reports an error. Clear the printer's error light or paper jam."
-                throw IllegalStateException("$issue USB transfer was not started.")
+            // Some printer firmware reports the USB paper-empty bit inaccurately,
+            // even when paper is loaded. Do not block the job on this advisory bit:
+            // the printer can accept the data and hold it until paper is available.
+            if (selected && noError) {
+                if (!paperPresent) Log.w(TAG, "USB status reports paper empty; continuing because this bit can be unreliable")
+                return
+            }
+            if (!noError) {
+                throw IllegalStateException("Printer reports an error. Check its status light, paper path, and any paper jam. USB transfer was not started.")
             }
             Thread.sleep(200)
         }
