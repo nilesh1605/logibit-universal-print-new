@@ -117,9 +117,11 @@ internal object HpTankPwgRasterDriver : UsbPrinterDriver {
                                 page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                                 writePageHeader(out, width, height, dpi, paperWPt, paperHPt)
                                 val row = ByteArray(width)
+                                val pixels = IntArray(width)
                                 for (y in 0 until height) {
+                                    bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
                                     for (x in 0 until width) {
-                                        val pixel = bitmap.getPixel(x, y)
+                                        val pixel = pixels[x]
                                         row[x] = ((Color.red(pixel) * 299 + Color.green(pixel) * 587 +
                                             Color.blue(pixel) * 114) / 1000).toByte()
                                     }
