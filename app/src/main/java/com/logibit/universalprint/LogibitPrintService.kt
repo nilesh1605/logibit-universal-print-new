@@ -322,10 +322,12 @@ internal object UsbPclPrinter {
                                 val rowBytes = (width + 7) / 8
                                 output.write("\u001B*r${width}S\u001B*r${height}T\u001B*r1A".toByteArray(Charsets.US_ASCII))
                                 val row = ByteArray(rowBytes)
+                                val pixels = IntArray(width)
                                 for (y in 0 until height) {
+                                    bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
                                     java.util.Arrays.fill(row, 0)
                                     for (x in 0 until width) {
-                                        val pixel = bitmap.getPixel(x, y)
+                                        val pixel = pixels[x]
                                         val gray = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
                                         if (gray < 190) row[x / 8] = (row[x / 8].toInt() or (0x80 ushr (x % 8))).toByte()
                                     }
